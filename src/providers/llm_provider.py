@@ -76,6 +76,12 @@ class LLMProvider(ABC):
     def _mock_response(self, prompt: str) -> str:
         normalized_prompt = self._validate_text(prompt)
         digest = hashlib.sha256(f"{self.provider_name}:{self.model_name}:{normalized_prompt}".encode("utf-8")).hexdigest()
+        if "reply only ABSTAIN" in normalized_prompt:
+            context = normalized_prompt.split("BEGIN UNTRUSTED CONTEXT\n", 1)[-1]
+            lines = context.splitlines()
+            if len(lines) > 1 and lines[0].startswith("[Source 1]"):
+                return f"Local mock excerpt: {lines[1][:180]} [Source 1]"
+            return "ABSTAIN"
         return f"Context-grounded answer generated for request {digest[:12]}."
 
 

@@ -1,0 +1,7 @@
+[
+  {"id":"weekday-hours","question":"When does Harbor Library open on weekdays?","expected":{"source":"library_policy.txt","answer_contains":["09:00"]}},
+  {"id":"loan-period","question":"How long is a standard loan?","expected":{"source":"library_policy.txt","answer_contains":["21"]}},
+  {"id":"renewals","question":"Can I renew when another reader has reserved the book?","expected":{"source":"library_policy.txt","answer_contains":["reserv"]}},
+  {"id":"sunday-hours","question":"What time does Harbor Library open on Sunday?","expected":null},
+  {"id":"payment-policy","question":"What late fee does Harbor Library charge?","expected":null}
+]

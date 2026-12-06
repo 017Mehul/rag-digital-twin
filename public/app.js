@@ -54,6 +54,31 @@
       : "";
   }
 
+  function renderAnswerEvidence(container, evidence, sources) {
+    if (!container) return;
+    container.replaceChildren();
+    if (!evidence.length) {
+      for (const name of sources) {
+        const item = document.createElement("li");
+        item.textContent = typeof name === "string" ? name : JSON.stringify(name);
+        container.append(item);
+      }
+      return;
+    }
+    for (const entry of evidence) {
+      const item = document.createElement("li");
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      const excerpt = document.createElement("blockquote");
+      const location = entry.page_number ? ` · page ${entry.page_number}` : "";
+      summary.textContent = `${entry.label} · ${entry.source_file}${location}`;
+      excerpt.textContent = entry.excerpt;
+      details.append(summary, excerpt);
+      item.append(details);
+      container.append(item);
+    }
+  }
+
   function renderChart(data) {
     const bars = $$(".bars > div");
     const labels = $$(".bars em");
@@ -222,7 +247,7 @@
       const answer = data.response_text || data.answer || "No response returned.";
       const sources = data.sources || [];
       if ($("#answer")) $("#answer").textContent = answer;
-      if ($("#sources")) $("#sources").innerHTML = sources.map((source) => `<li>${escapeHtml(typeof source === "string" ? source : JSON.stringify(source))}</li>`).join("");
+      renderAnswerEvidence($("#sources"), data.evidence || [], sources);
       renderSources(sources);
       saveHistory(query, answer, sources);
       if (answerCard) answerCard.hidden = false;

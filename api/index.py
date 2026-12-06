@@ -116,6 +116,8 @@ def response_payload(response: Any) -> dict[str, Any]:
         "context_used": getattr(response, "context_used", False),
         "model_used": getattr(response, "model_used", None),
         "generation_time": getattr(response, "generation_time", None),
+        "answer_status": getattr(response, "answer_status", "legacy"),
+        "evidence": list(getattr(response, "evidence", []) or []),
     }
 
 

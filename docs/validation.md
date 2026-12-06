@@ -65,3 +65,22 @@ Final validation also confirms resilience expectations:
 - Query-time failures produce a safe fallback response instead of crashing the caller.
 - Concurrent query handling preserves vector-store integrity, audit events, and performance metrics.
 - Persisted vector stores can be reloaded and validated before reuse.
+
+## Evidence and abstention
+
+Run `pytest -q tests/test_evidence.py`. This covers original PDF page numbering
+(including blank pages), the exact included excerpt, valid source references,
+and abstention when the model omits or invents source labels.
+
+The dashboard lets a reader expand cited evidence. It does not interpret
+reference validity as a calibrated accuracy score, and a valid reference does
+not prove that each generated claim is entailed. Re-ingest old PDF indexes to
+attach page metadata. The tests use a deterministic model stub and are not a
+live-provider quality benchmark.
+
+`benchmarks/grounding/` contains a synthetic policy and a five-question smoke
+scorecard. Upload the policy file, capture `/api/query` JSON bodies into an object
+keyed by case ID from `cases.json`, and run
+`python benchmarks/grounding/score.py captured.json`. This checks expected
+source and answer terms or abstention, separately for each case. Keyword checks
+are a smoke signal, not an entailment benchmark; review successful answers too.

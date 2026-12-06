@@ -4,6 +4,7 @@ Context retrieval and formatting utilities for response generation.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Dict, List, Optional
 
 from .models.document_chunk import DocumentChunk
@@ -184,18 +185,22 @@ class ContextRetriever:
                 break
 
             truncated_section = section[:remaining].rstrip()
-            if truncated_section:
+            _, _, visible_excerpt = truncated_section.partition("\n")
+            if visible_excerpt:
                 sections.append(truncated_section)
-                included_chunks.append(chunk)
+                included_chunks.append(replace(chunk, content=visible_excerpt))
             break
 
         return "\n\n".join(sections).strip(), included_chunks
 
     def _format_chunk(self, chunk: DocumentChunk, position: int) -> str:
         location = ""
+        if "page_number" in chunk.metadata:
+            location += f", page {chunk.metadata['page_number']}"
         if "chunk_index" in chunk.metadata:
-            location = f", chunk {chunk.metadata['chunk_index']}"
-        return f"[Source {position}] {chunk.source_file}{location}\n{chunk.content.strip()}"
+            location += f", chunk {chunk.metadata['chunk_index']}"
+        source = " ".join(chunk.source_file.split())
+        return f"[Source {position}] {source}{location}\n{chunk.content.strip()}"
 
     @staticmethod
     def _normalize_text(text: str) -> str:

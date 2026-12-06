@@ -121,6 +121,8 @@ class GeneratedResponse:
     token_count: int = 0
     model_used: str = ""
     generation_time: float = 0.0
+    evidence: List[Dict[str, Any]] = field(default_factory=list)
+    answer_status: str = "legacy"
     
     def __post_init__(self):
         """Validate generated response after initialization."""
@@ -146,7 +148,9 @@ class GeneratedResponse:
             "context_used": self.context_used,
             "token_count": self.token_count,
             "model_used": self.model_used,
-            "generation_time": self.generation_time
+            "generation_time": self.generation_time,
+            "evidence": self.evidence,
+            "answer_status": self.answer_status,
         }
     
     @classmethod
@@ -159,5 +163,7 @@ class GeneratedResponse:
             context_used=data.get("context_used", True),
             token_count=data.get("token_count", 0),
             model_used=data.get("model_used", ""),
-            generation_time=data.get("generation_time", 0.0)
+            generation_time=data.get("generation_time", 0.0),
+            evidence=data.get("evidence", []),
+            answer_status=data.get("answer_status", "legacy"),
         )

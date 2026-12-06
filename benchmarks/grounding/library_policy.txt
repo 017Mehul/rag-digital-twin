@@ -1,0 +1,4 @@
+Harbor Library opens at 09:00 on weekdays.
+A standard loan period is 21 days.
+A reader may renew a loan twice if nobody has reserved the item.
+The library guide does not specify Sunday opening hours.

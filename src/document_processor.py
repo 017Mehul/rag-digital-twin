@@ -171,7 +171,6 @@ class DocumentProcessor:
         Extract and chunk a single document.
         """
         path = self.validate_document(file_path)
-        text = self.extract_text(str(path))
         base_metadata = {
             "file_name": path.name,
             "file_stem": path.stem,
@@ -180,7 +179,27 @@ class DocumentProcessor:
         if metadata:
             base_metadata.update(metadata)
         source_file = str(base_metadata.get("source_file") or path)
-        return self.chunk_text(text, source_file, base_metadata)
+        if path.suffix.lower() != ".pdf":
+            return self.chunk_text(self.extract_text(str(path)), source_file, base_metadata)
+
+        try:
+            pages = PdfReader(str(path)).pages
+            chunks = []
+            for page_number, page in enumerate(pages, start=1):
+                text = page.extract_text() or ""
+                if self._normalize_text(text):
+                    chunks.extend(self.chunk_text(
+                        text, source_file, {**base_metadata, "page_number": page_number}
+                    ))
+        except Exception as exc:
+            raise DocumentProcessingError(
+                "Failed to extract document text", ErrorCode.DOCUMENT_CORRUPTED, str(path), cause=exc
+            ) from exc
+        if not chunks:
+            raise DocumentProcessingError(
+                "Document does not contain extractable text", ErrorCode.DOCUMENT_EMPTY, str(path)
+            )
+        return chunks
 
     def process_batch(
         self,
