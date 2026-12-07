@@ -84,3 +84,19 @@ keyed by case ID from `cases.json`, and run
 `python benchmarks/grounding/score.py captured.json`. This checks expected
 source and answer terms or abstention, separately for each case. Keyword checks
 are a smoke signal, not an entailment benchmark; review successful answers too.
+
+## Single-instance release boundary
+
+The anonymous site is still an ephemeral demonstration, not a persistent or
+multi-tenant document store. Test `tests/test_release_limits.py` for declared
+and streamed over-size bodies and active-session capacity. Up to eight query or
+ingest operations can be admitted concurrently per process, and
+`RAG_MAX_SESSIONS` bounds occupied indexes. Browser query history is scoped to
+the tab rather than stored permanently by the app.
+
+Before serving untrusted traffic, confirm TLS and a same-origin proxy,
+ingress-level body/time/rate limits shared across instances, provider spending
+limits, health and latency monitoring, and a real load/runbook test. Use a
+single process for coherent ephemeral sessions. A durable multi-worker
+deployment still needs external session/index storage, enforceable tenant
+isolation and a retention policy. The repository tests use stub providers.

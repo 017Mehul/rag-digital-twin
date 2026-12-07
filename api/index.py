@@ -9,14 +9,19 @@ from pathlib import Path
 import hashlib
 import secrets
 import tempfile
+from threading import Lock, RLock
 from typing import Any
+
+from starlette.concurrency import run_in_threadpool
 
 from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
-from api.runtime import create_session, get_session_pipeline
+from api.limits import BodyBudget
+from api.runtime import SessionCapacityReached, create_session, get_session_pipeline
 
-app = FastAPI(title="RAG Digital Twin API", version="1.5.0")
+app = FastAPI(title="RAG Digital Twin API", version="1.6.0")
+app.add_middleware(BodyBudget)
 logger = logging.getLogger("rag_digital_twin.api")
 
 ALLOWED_EXTENSIONS = {".pdf", ".txt"}
@@ -30,6 +35,8 @@ _DEFAULT_QUERY_RATE_LIMIT = 30
 _DEFAULT_INGEST_RATE_LIMIT = 3
 _requests_by_client: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 _MAX_RATE_LIMIT_BUCKETS = 10_000
+_rate_state_lock = Lock()
+_pipeline_registry_lock = Lock()
 
 
 class QueryRequest(BaseModel):
@@ -47,20 +54,31 @@ def _rate_limit(request: Request, action: str, default_limit: int) -> None:
 
     client = request.client.host if request.client else "unknown"
     now = time.monotonic()
-    if len(_requests_by_client) > _MAX_RATE_LIMIT_BUCKETS:
-        stale = [key for key, values in _requests_by_client.items() if not values or now - values[-1] >= _RATE_WINDOW_SECONDS]
-        for key in stale:
-            _requests_by_client.pop(key, None)
-    bucket = _requests_by_client[(action, client)]
-    while bucket and now - bucket[0] >= _RATE_WINDOW_SECONDS:
-        bucket.popleft()
-    if len(bucket) >= limit:
-        raise HTTPException(
-            status_code=429,
-            detail="Too many requests. Please try again shortly.",
-            headers={"Retry-After": str(_RATE_WINDOW_SECONDS)},
-        )
-    bucket.append(now)
+    with _rate_state_lock:
+        key = (action, client)
+        if key not in _requests_by_client and len(_requests_by_client) >= _MAX_RATE_LIMIT_BUCKETS:
+            stale = [entry for entry, values in _requests_by_client.items()
+                     if not values or now - values[-1] >= _RATE_WINDOW_SECONDS]
+            for entry in stale:
+                _requests_by_client.pop(entry, None)
+            if len(_requests_by_client) >= _MAX_RATE_LIMIT_BUCKETS:
+                raise HTTPException(status_code=503, detail="Request capacity reached.",
+                                    headers={"Retry-After": str(_RATE_WINDOW_SECONDS)})
+        bucket = _requests_by_client[key]
+        while bucket and now - bucket[0] >= _RATE_WINDOW_SECONDS:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            raise HTTPException(status_code=429, detail="Too many requests. Please try again shortly.",
+                                headers={"Retry-After": str(_RATE_WINDOW_SECONDS)})
+        bucket.append(now)
+
+
+def _pipeline_guard(pipeline: Any):
+    with _pipeline_registry_lock:
+        lock = getattr(pipeline, "_demo_operation_lock", None)
+        if lock is None:
+            lock = pipeline._demo_operation_lock = RLock()
+        return lock
 
 
 def _validate_csrf(request: Request) -> None:
@@ -202,7 +220,11 @@ async def ingest(
     session_id = request.cookies.get(SESSION_COOKIE)
     pipeline = get_session_pipeline(session_id or "")
     if pipeline is None:
-        session_id, pipeline = create_session()
+        try:
+            session_id, pipeline = await run_in_threadpool(create_session)
+        except SessionCapacityReached as exc:
+            raise HTTPException(status_code=503, detail="Temporary sessions are at capacity.",
+                                headers={"Retry-After": "60"}) from exc
         response.set_cookie(
             SESSION_COOKIE,
             session_id,
@@ -211,57 +233,63 @@ async def ingest(
             secure=os.getenv("VERCEL") == "1",
         )
 
-    existing_document_ids = set(getattr(pipeline, "_demo_document_ids", set()))
-    if document_id in existing_document_ids:
-        return {
-            "success": True,
-            "filename": filename,
-            "documents": 0,
-            "chunks": 0,
-            "embeddings": 0,
-            "message": f"{filename} has identical content already indexed in this session; no duplicate was added.",
-        }
-    if len(existing_document_ids) >= 5:
-        raise HTTPException(status_code=429, detail="This demo session allows up to 5 unique documents.", headers={"Retry-After": str(SESSION_TTL_SECONDS)})
+    return await run_in_threadpool(_ingest_document, pipeline, content, suffix, filename, document_id)
 
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as temporary:
-        temporary.write(content)
-        temporary_path = Path(temporary.name)
 
-    try:
-        metadata = {
-            "document_id": document_id,
-            "source_file": filename,
-            "content_sha256": document_id,
-        }
-        result = pipeline.ingest_documents(
-            [str(temporary_path)],
-            metadata_by_file={str(temporary_path): metadata},
-            persist=False,
-        )
-        successful = int(getattr(result, "successful_documents", 0))
-        failures = list(getattr(result, "errors", []) or [])
-        failed_documents = getattr(result, "failed_documents", {}) or {}
-        if not successful and failed_documents:
-            if hasattr(failed_documents, "values"):
-                failures.extend(str(value) for value in failed_documents.values())
-            else:
-                failures.append(str(failed_documents))
-        if not successful:
-            raise HTTPException(status_code=422, detail=failures or "Document ingestion failed.")
-        existing_document_ids.add(document_id)
-        pipeline._demo_document_ids = existing_document_ids
-        pipeline._demo_upload_count = len(existing_document_ids)
-        return {
-            "success": True,
-            "filename": filename,
-            "documents": successful,
-            "chunks": int(getattr(result, "total_chunks", 0)),
-            "embeddings": int(getattr(result, "total_embeddings", 0)),
-            "message": f"{filename} was indexed for this temporary session.",
-        }
-    finally:
-        temporary_path.unlink(missing_ok=True)
+def _ingest_document(pipeline: Any, content: bytes, suffix: str, filename: str, document_id: str):
+    # Preserve document limits and FAISS consistency across same-session requests.
+    with _pipeline_guard(pipeline):
+        existing_document_ids = set(getattr(pipeline, "_demo_document_ids", set()))
+        if document_id in existing_document_ids:
+            return {
+                "success": True,
+                "filename": filename,
+                "documents": 0,
+                "chunks": 0,
+                "embeddings": 0,
+                "message": f"{filename} has identical content already indexed in this session; no duplicate was added.",
+            }
+        if len(existing_document_ids) >= 5:
+            raise HTTPException(status_code=429, detail="This demo session allows up to 5 unique documents.", headers={"Retry-After": str(SESSION_TTL_SECONDS)})
+
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as temporary:
+            temporary.write(content)
+            temporary_path = Path(temporary.name)
+
+        try:
+            metadata = {
+                "document_id": document_id,
+                "source_file": filename,
+                "content_sha256": document_id,
+            }
+            result = pipeline.ingest_documents(
+                [str(temporary_path)],
+                metadata_by_file={str(temporary_path): metadata},
+                persist=False,
+            )
+            successful = int(getattr(result, "successful_documents", 0))
+            failures = list(getattr(result, "errors", []) or [])
+            failed_documents = getattr(result, "failed_documents", {}) or {}
+            if not successful and failed_documents:
+                if hasattr(failed_documents, "values"):
+                    failures.extend(str(value) for value in failed_documents.values())
+                else:
+                    failures.append(str(failed_documents))
+            if not successful:
+                raise HTTPException(status_code=422, detail="Document could not be indexed.")
+            existing_document_ids.add(document_id)
+            pipeline._demo_document_ids = existing_document_ids
+            pipeline._demo_upload_count = len(existing_document_ids)
+            return {
+                "success": True,
+                "filename": filename,
+                "documents": successful,
+                "chunks": int(getattr(result, "total_chunks", 0)),
+                "embeddings": int(getattr(result, "total_embeddings", 0)),
+                "message": f"{filename} was indexed for this temporary session.",
+            }
+        finally:
+            temporary_path.unlink(missing_ok=True)
 
 
 @app.post("/api/query")
@@ -275,9 +303,10 @@ def query(request: Request, payload: QueryRequest) -> dict[str, Any]:
             detail="No documents are available. Please add a document to the current session first.",
         )
     try:
-        return response_payload(
-            pipeline.query(payload.query, k=payload.k, threshold=payload.threshold)
-        )
+        with _pipeline_guard(pipeline):
+            return response_payload(
+                pipeline.query(payload.query, k=payload.k, threshold=payload.threshold)
+            )
     except Exception as exc:
         logger.exception("Query failed")
         raise HTTPException(status_code=500, detail="Query processing failed.") from exc

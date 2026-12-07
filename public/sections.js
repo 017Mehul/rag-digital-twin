@@ -102,7 +102,7 @@
   }
 
   function readHistory() {
-    try { return JSON.parse(localStorage.getItem('rag-history') || '[]'); } catch (_) { return []; }
+    try { return JSON.parse(sessionStorage.getItem('rag-history') || '[]'); } catch (_) { return []; }
   }
 
   function renderHistory() {
@@ -167,7 +167,7 @@
       const sources = data.sources || [];
       const history = readHistory();
       history.unshift({ query, answer, sources, time: new Date().toLocaleString(), timestamp: new Date().toISOString() });
-      localStorage.setItem('rag-history', JSON.stringify(history.slice(0, 20)));
+      sessionStorage.setItem('rag-history', JSON.stringify(history.slice(0, 20)));
       result.innerHTML = `<div class="answer-header"><span>Grounded answer</span></div><div class="answer-text">${escapeHtml(answer)}</div><div class="answer-meta">Confidence: ${data.confidence_score == null ? '—' : escapeHtml(Number(data.confidence_score).toFixed(3))} · Context used: ${data.context_used ? 'Yes' : 'No'}</div><div class="result-sources"><strong>Sources</strong>${sources.length ? sources.map((source) => `<span>${escapeHtml(typeof source === 'string' ? source : (source.source_file || source.name || JSON.stringify(source)))}</span>`).join('') : '<span>None returned</span>'}</div>`;
       window.dispatchEvent(new CustomEvent('rag:dashboard-refresh'));
     } catch (error) {

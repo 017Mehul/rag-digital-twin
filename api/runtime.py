@@ -18,6 +18,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 SESSION_TTL_SECONDS = int(os.getenv("RAG_SESSION_TTL_SECONDS", "1800"))
+MAX_SESSIONS = int(os.getenv("RAG_MAX_SESSIONS", "32"))
+if not (1 <= MAX_SESSIONS <= 128 and 60 <= SESSION_TTL_SECONDS <= 3600):
+    raise ValueError("RAG session capacity or lifetime is outside safe bounds.")
+
+
+class SessionCapacityReached(RuntimeError):
+    """All temporary knowledge-base slots are occupied."""
+
 _sessions: dict[str, tuple[float, Any]] = {}
 _sessions_lock = threading.RLock()
 
@@ -45,17 +53,19 @@ def _cleanup_expired_sessions(now: float) -> None:
 
 def create_session() -> tuple[str, Any]:
     session_id = uuid.uuid4().hex
-    pipeline = _new_session_pipeline()
     with _sessions_lock:
-        _cleanup_expired_sessions(time.time())
-        _sessions[session_id] = (time.time(), pipeline)
+        _cleanup_expired_sessions(time.monotonic())
+        if len(_sessions) >= MAX_SESSIONS:
+            raise SessionCapacityReached()
+        pipeline = _new_session_pipeline()
+        _sessions[session_id] = (time.monotonic(), pipeline)
     return session_id, pipeline
 
 
 def get_session_pipeline(session_id: str) -> Any | None:
     if not session_id:
         return None
-    now = time.time()
+    now = time.monotonic()
     with _sessions_lock:
         _cleanup_expired_sessions(now)
         entry = _sessions.get(session_id)

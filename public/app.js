@@ -32,13 +32,13 @@
   }
 
   function readHistory() {
-    try { return JSON.parse(localStorage.getItem("rag-history") || "[]"); } catch (_) { return []; }
+    try { return JSON.parse(sessionStorage.getItem("rag-history") || "[]"); } catch (_) { return []; }
   }
 
   function saveHistory(query, answer, sources) {
     const history = readHistory();
     history.unshift({ query, answer, sources, time: new Date().toLocaleString(), timestamp: new Date().toISOString() });
-    localStorage.setItem("rag-history", JSON.stringify(history.slice(0, 20)));
+    sessionStorage.setItem("rag-history", JSON.stringify(history.slice(0, 20)));
   }
 
   function renderSources(sources) {
@@ -212,7 +212,8 @@
 
   $("#theme")?.addEventListener("click", () => {
     localStorage.setItem("rag-theme", document.body.classList.contains("dark-preview") ? "light" : "dark");
-    applyTheme();
+    try { localStorage.removeItem("rag-history"); } catch (_) { /* browser policy can deny storage */ }
+  applyTheme();
   });
 
   $("#query-form")?.addEventListener("submit", async (event) => {
