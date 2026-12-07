@@ -82,7 +82,7 @@ live-provider quality benchmark.
 scorecard. Upload the policy file, capture `/api/query` JSON bodies into an object
 keyed by case ID from `cases.json`, and run
 `python benchmarks/grounding/score.py captured.json`. This checks expected
-source and answer terms or abstention, separately for each case. Keyword checks
+source and answer terms or abstention, separately for each case. Or, with the app running on localhost, run `python benchmarks/grounding/run_local.py --port 8000` to upload the synthetic document in a fresh session, capture all five answers, and print the scorecard. The runner never sends an arbitrary local file and exits nonzero if the grounding check or either endpoint fails. The configured RAG service may call its own model provider. Keyword checks
 are a smoke signal, not an entailment benchmark; review successful answers too.
 
 ## Single-instance release boundary

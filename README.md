@@ -369,4 +369,4 @@ GitHub: https://github.com/017Mehul
 
 ## 📄 License
 
-No license file is currently included. Reuse of the source is therefore subject to the repository's applicable rights unless a license is added.
+Released under the [MIT License](LICENSE).
