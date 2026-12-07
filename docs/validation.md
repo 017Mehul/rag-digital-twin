@@ -85,6 +85,23 @@ keyed by case ID from `cases.json`, and run
 source and answer terms or abstention, separately for each case. Or, with the app running on localhost, run `python benchmarks/grounding/run_local.py --port 8000` to upload the synthetic document in a fresh session, capture all five answers, and print the scorecard. The runner never sends an arbitrary local file and exits nonzero if the grounding check or either endpoint fails. The configured RAG service may call its own model provider. Keyword checks
 are a smoke signal, not an entailment benchmark; review successful answers too.
 
+
+### What the credential-free run demonstrated
+
+The 131 automated tests passed, but an independent run of the actual API and
+FAISS stack using `config/rag_config.local.yaml` passed only one of the five
+synthetic grounding questions. That configuration uses deterministic mock
+embeddings and mock answers. It does not exercise a production model. Two
+questions not supported by the policy text nevertheless received citations;
+the loan-period case abstained and the renewal answer missed the expected term.
+Do not treat accepted citation identifiers as evidence of answer entailment.
+
+Before opening a staging instance to users, run the scorecard against the
+selected provider with synthetic data only, inspect every answer against its
+cited excerpt, and use a more representative evaluation set to assess provider
+quality and abstention. Do not make live provider calls merely to run the local
+unit suite.
+
 ## Single-instance release boundary
 
 The anonymous site is still an ephemeral demonstration, not a persistent or
